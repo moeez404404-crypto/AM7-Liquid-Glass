@@ -14,12 +14,13 @@ import android.widget.*
 
 class GlassOverlayService : Service() {
     private var wm:WindowManager?=null
-    private var panel:LinearLayout?=null
+    private var panel:android.view.View?=null
     private fun dp(v:Int)=(v*resources.displayMetrics.density).toInt()
     private fun glass(color:Int=0xD91B2739.toInt())=GradientDrawable().apply{setColor(color);cornerRadius=dp(25).toFloat();setStroke(dp(1),0x668EAED0)}
     private fun label(s:String,size:Float=14f,color:Int=Color.WHITE)=TextView(this).apply{text=s;textSize=size;setTextColor(color)}
-    override fun onCreate(){super.onCreate();if(!Settings.canDrawOverlays(this)){stopSelf();return};wm=getSystemService(WINDOW_SERVICE) as WindowManager
-        val mode=intent?.getStringExtra("mode") ?: "control"
+    override fun onCreate(){super.onCreate();wm=getSystemService(WINDOW_SERVICE) as WindowManager}
+    override fun onStartCommand(intent:Intent?,flags:Int,startId:Int):Int { if(!Settings.canDrawOverlays(this)){stopSelf();return START_NOT_STICKY}; show(intent?.getStringExtra("mode") ?: "control"); return START_NOT_STICKY }
+    private fun show(mode:String){ panel?.let{runCatching{wm?.removeView(it)}}; panel=null
         val root=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;setPadding(dp(18),dp(18),dp(18),dp(16));background=glass()}
         val header=LinearLayout(this).apply{orientation=LinearLayout.HORIZONTAL;gravity=Gravity.CENTER_VERTICAL}
         header.addView(label(if(mode=="notifications")"NOTIFICATIONS" else "CONTROL CENTER",16f).apply{typeface=android.graphics.Typeface.DEFAULT_BOLD},LinearLayout.LayoutParams(0,-2,1f))
@@ -28,7 +29,7 @@ class GlassOverlayService : Service() {
         if(mode=="notifications") buildNotifications(root) else buildControls(root)
         val scroll=ScrollView(this).apply{addView(root)}
         val params=WindowManager.LayoutParams(dp(350),WindowManager.LayoutParams.WRAP_CONTENT,WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,PixelFormat.TRANSLUCENT).apply{gravity=Gravity.TOP or Gravity.CENTER_HORIZONTAL;y=dp(30)}
-        panel=root
+        panel=scroll
         wm?.addView(scroll,params)
     }
     private fun buildControls(root:LinearLayout){
@@ -59,7 +60,6 @@ class GlassOverlayService : Service() {
         }
         root.addView(label("Notifications are read only. Android controls notification actions and privacy.",10f,0xFF9EADC1.toInt()).apply{setPadding(dp(4),dp(12),0,dp(5))})
     }
-    override fun onStartCommand(intent:Intent?,flags:Int,startId:Int):Int{if(panel!=null){runCatching{wm?.removeView(panel?.parent as? android.view.View)};panel=null;onCreate()} ;return START_NOT_STICKY}
     override fun onDestroy(){super.onDestroy();panel?.let{runCatching{wm?.removeView(it)}};panel=null}
     override fun onBind(intent:Intent?):IBinder?=null
 }
