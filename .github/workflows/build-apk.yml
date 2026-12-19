@@ -1,4 +1,4 @@
-name: Build Android APK
+name: Build and emulator-check AM7
 
 on:
   push:
@@ -34,4 +34,45 @@ jobs:
         with:
           name: AM7-Liquid-Glass-debug
           path: app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+
+  emulator-smoke-test:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools platforms;android-35 build-tools;35.0.0
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
+      - name: Build APK for emulator
+        run: gradle assembleDebug
+      - name: Boot Android 15 emulator and launch AM7
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          arch: x86_64
+          profile: pixel_2
+          emulator-options: -no-window -no-audio -no-boot-anim
+          script: |
+            adb install -r app/build/outputs/apk/debug/app-debug.apk
+            adb shell am start -n com.am7.liquidglass/.MainActivity
+            adb shell sleep 8
+            adb shell screencap -p /sdcard/am7-home.png
+            adb pull /sdcard/am7-home.png am7-home.png
+      - name: Upload emulator screenshot
+        uses: actions/upload-artifact@v4
+        with:
+          name: AM7-emulator-screenshot
+          path: am7-home.png
           if-no-files-found: error
