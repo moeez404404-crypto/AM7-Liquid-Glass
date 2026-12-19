@@ -48,7 +48,7 @@ class GlassOverlayService : Service() {
         root.addView(close)
     }
     private fun slider(title:String):LinearLayout{val box=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;setPadding(dp(12),dp(7),dp(12),dp(7));background=glass(0x992A3548.toInt())};box.addView(label(title,11f,0xFFCAD8E8.toInt()));box.addView(SeekBar(this).apply{max=100;progress=55;isEnabled=false});return box.apply{layoutParams=LinearLayout.LayoutParams(-1,-2).apply{topMargin=dp(5)}}}
-    private fun openTile(n:String){val action=when(n){"Internet"->Settings.Panel.ACTION_INTERNET_CONNECTIVITY;"Bluetooth"->Settings.ACTION_BLUETOOTH_SETTINGS;"Flashlight"->Settings.ACTION_SETTINGS;"Do Not Disturb"->Settings.ACTION_ZEN_MODE_SETTINGS;"Airplane mode"->Settings.ACTION_AIRPLANE_MODE_SETTINGS;else->Settings.ACTION_DISPLAY_SETTINGS};runCatching{startActivity(Intent(action).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))}}
+    private fun openTile(n:String){val action=when(n){"Internet"->Settings.Panel.ACTION_INTERNET_CONNECTIVITY;"Bluetooth"->Settings.ACTION_BLUETOOTH_SETTINGS;"Flashlight"->Settings.ACTION_SETTINGS;"Do Not Disturb"->Settings.ACTION_SOUND_SETTINGS;"Airplane mode"->Settings.ACTION_AIRPLANE_MODE_SETTINGS;else->Settings.ACTION_DISPLAY_SETTINGS};runCatching{startActivity(Intent(action).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))}}
     private fun buildNotifications(root:LinearLayout){
         root.addView(label("Recent notifications",11f,0xFFAFC3DC.toInt()).apply{setPadding(0,dp(6),0,dp(14))})
         val list=GlassNotificationListener.items
