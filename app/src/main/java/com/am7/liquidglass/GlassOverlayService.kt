@@ -11,6 +11,7 @@ import android.os.Build
 import android.os.IBinder
 import android.provider.Settings
 import android.view.Gravity
+import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
 import android.widget.*
@@ -19,29 +20,39 @@ import java.util.Date
 import java.util.Locale
 
 class GlassOverlayService : Service() {
-    private var wm: WindowManager? = null
+    private lateinit var wm: WindowManager
     private var overlay: View? = null
-    private var currentMode: String = "control"
-    private val ink = 0xFFF8FAFF.toInt()
-    private val muted = 0xFFC5D0E0.toInt()
+    private var mode = "control"
+    private val white = Color.WHITE
+    private val secondary = 0xFFC7CBD4.toInt()
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
 
-    private fun glass(radius: Int = 26, bright: Boolean = false): GradientDrawable =
-        GradientDrawable(GradientDrawable.Orientation.TL_BR, if (bright)
-            intArrayOf(0xAFFFFFFF.toInt(), 0x705C91C0, 0x50445F80)
-        else intArrayOf(0xA83D536D.toInt(), 0x7840526B, 0x5B17283E)).apply {
-            cornerRadius = dp(radius).toFloat()
-            setStroke(dp(1), 0x70FFFFFF)
+    private fun shape(color: Int, radius: Int = 24, stroke: Int = 0x35FFFFFF): GradientDrawable =
+        GradientDrawable().apply {
+            setColor(color); cornerRadius = dp(radius).toFloat()
+            setStroke(dp(1), stroke)
         }
 
-    private fun txt(s: String, size: Float, color: Int = ink, bold: Boolean = false) =
+    private fun glass(radius: Int = 24, selected: Boolean = false) = GradientDrawable(
+        GradientDrawable.Orientation.TL_BR,
+        if (selected) intArrayOf(0xB9FFFFFF.toInt(), 0x55DCEBFF, 0x38FFFFFF)
+        else intArrayOf(0xA83B414C.toInt(), 0x78303642, 0x70444B58)
+    ).apply {
+        cornerRadius = dp(radius).toFloat()
+        setStroke(dp(1), 0x45FFFFFF)
+    }
+
+    private fun label(value: String, size: Float, color: Int = white, bold: Boolean = false) =
         TextView(this).apply {
-            text = s; textSize = size; setTextColor(color)
+            text = value; textSize = size; setTextColor(color)
             if (bold) typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-            includeFontPadding = true
+            includeFontPadding = false
         }
 
-    override fun onCreate() { super.onCreate(); wm = getSystemService(WINDOW_SERVICE) as WindowManager }
+    override fun onCreate() {
+        super.onCreate()
+        wm = getSystemService(WINDOW_SERVICE) as WindowManager
+    }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (!Settings.canDrawOverlays(this)) { stopSelf(); return START_NOT_STICKY }
@@ -49,159 +60,279 @@ class GlassOverlayService : Service() {
         return START_NOT_STICKY
     }
 
-    private fun show(mode: String) {
-        currentMode = mode
-        overlay?.let { runCatching { wm?.removeView(it) } }; overlay = null
-        val shade = mode == "notifications"
-        val root = FrameLayout(this).apply { setBackgroundColor(Color.TRANSPARENT) }
-        val wallpaper = getSharedPreferences("am7", 0).getString("wallpaper", null)
-        if (shade && wallpaper != null) runCatching {
-            root.addView(ImageView(this).apply {
-                setImageURI(android.net.Uri.parse(wallpaper)); scaleType = ImageView.ScaleType.CENTER_CROP
-            }, FrameLayout.LayoutParams(-1, -1))
+    private fun show(requestedMode: String) {
+        mode = requestedMode
+        overlay?.let { runCatching { wm.removeView(it) } }
+        val notificationsMode = mode == "notifications"
+        val prefs = getSharedPreferences("am7", 0)
+        val blurMode = prefs.getString("blur_mode", "live") ?: "live"
+
+        val root = FrameLayout(this).apply { setBackgroundColor(0x10000000) }
+        val wallpaper = prefs.getString("wallpaper", null)
+        if (notificationsMode && wallpaper != null) {
+            runCatching {
+                root.addView(ImageView(this).apply {
+                    setImageURI(android.net.Uri.parse(wallpaper))
+                    scaleType = ImageView.ScaleType.CENTER_CROP
+                }, FrameLayout.LayoutParams(-1, -1))
+            }
         }
-        val blurMode = getSharedPreferences("am7", 0).getString("blur_mode", "live") ?: "live"
         root.addView(View(this).apply {
-            setBackgroundColor(if (blurMode == "live") 0x18050A14 else 0xA8050A14.toInt())
+            setBackgroundColor(if (blurMode == "live") 0x24060910 else 0xB809101B.toInt())
         }, FrameLayout.LayoutParams(-1, -1))
 
-        val panel = LinearLayout(this).apply {
+        val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(17), dp(if (shade) 22 else 19), dp(17), dp(18))
-            background = glass(if (shade) 34 else 30)
-            elevation = dp(22).toFloat()
-            isClickable = true
+            setPadding(dp(18), dp(12), dp(18), dp(18))
+            background = glass(34)
+            elevation = dp(24).toFloat()
         }
-        buildBlurOptions(panel, blurMode)
-        if (shade) buildShade(panel) else buildControl(panel)
-        val scroll = ScrollView(this).apply {
-            isFillViewport = false; clipToPadding = false
-            setPadding(0, 0, 0, 0)
-            addView(panel, FrameLayout.LayoutParams(-1, -2))
-            setOnClickListener { stopSelf() }
+        val scroller = ScrollView(this).apply {
+            isFillViewport = notificationsMode
+            clipToPadding = false
+            addView(content, ScrollView.LayoutParams(-1, -2))
         }
-        val params = FrameLayout.LayoutParams(-1, if (shade) -1 else -2).apply {
-            leftMargin = dp(10); rightMargin = dp(10)
-            topMargin = if (shade) dp(10) else dp(42)
-            bottomMargin = if (shade) dp(10) else dp(42)
-            gravity = if (shade) Gravity.TOP else Gravity.BOTTOM
+        if (notificationsMode) {
+            content.addView(grabber())
+            buildNotificationShade(content)
+        } else {
+            content.addView(grabber())
+            buildControlCenter(content, blurMode)
         }
-        root.addView(scroll, params)
-        val lp = WindowManager.LayoutParams(
+
+        val panelParams = FrameLayout.LayoutParams(
+            -1, if (notificationsMode) -1 else -2
+        ).apply {
+            leftMargin = dp(9); rightMargin = dp(9)
+            topMargin = if (notificationsMode) dp(9) else dp(44)
+            bottomMargin = if (notificationsMode) dp(9) else dp(38)
+            gravity = if (notificationsMode) Gravity.TOP else Gravity.BOTTOM
+        }
+        root.addView(scroller, panelParams)
+
+        val window = WindowManager.LayoutParams(
             -1, -1, WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-            WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or WindowManager.LayoutParams.FLAG_DIM_BEHIND,
+            WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                WindowManager.LayoutParams.FLAG_DIM_BEHIND or
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
-            dimAmount = if (blurMode == "live") 0.02f else 0f
+            dimAmount = if (blurMode == "live") 0.04f else 0.18f
             if (blurMode == "live" && Build.VERSION.SDK_INT >= 31) {
                 flags = flags or WindowManager.LayoutParams.FLAG_BLUR_BEHIND
-                setBlurBehindRadius(dp(if (shade) 72 else 54))
+                setBlurBehindRadius(dp(if (notificationsMode) 70 else 58))
             }
         }
         overlay = root
-        wm?.addView(root, lp)
+        wm.addView(root, window)
         root.alpha = 0f
-        root.translationY = if (shade) -dp(26).toFloat() else dp(24).toFloat()
-        root.animate().alpha(1f).translationY(0f).setDuration(260).start()
-    }
+        root.translationY = if (notificationsMode) -dp(28).toFloat() else dp(26).toFloat()
+        root.animate().alpha(1f).translationY(0f).setDuration(250).start()
 
-    private fun buildBlurOptions(parent: LinearLayout, selected: String) {
-        val wrap = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(11), dp(8), dp(11), dp(9))
-            background = glass(19)
-        }
-        wrap.addView(txt("BACKGROUND EFFECT", 9f, muted, true))
-        val row = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            setPadding(0, dp(6), 0, 0)
-        }
-        fun option(label: String, mode: String) = TextView(this).apply {
-            text = label
-            textSize = 11f
-            gravity = Gravity.CENTER
-            setTextColor(ink)
-            setPadding(dp(9), dp(9), dp(9), dp(9))
-            background = glass(15, selected == mode)
-            layoutParams = LinearLayout.LayoutParams(0, -2, 1f).apply {
-                setMargins(dp(3), 0, dp(3), 0)
+        root.setOnTouchListener(object : View.OnTouchListener {
+            private var startY = 0f
+            override fun onTouch(v: View, event: MotionEvent): Boolean {
+                if (event.action == MotionEvent.ACTION_DOWN) startY = event.rawY
+                if (event.action == MotionEvent.ACTION_UP && kotlin.math.abs(event.rawY - startY) > dp(100)) {
+                    closeOverlay()
+                    return true
+                }
+                return false
             }
-            setOnClickListener {
-                getSharedPreferences("am7", 0).edit().putString("blur_mode", mode).apply()
-                show(currentMode)
-            }
-        }
-        row.addView(option("Live blur", "live"))
-        row.addView(option("Frosted fallback", "frosted"))
-        wrap.addView(row)
-        parent.addView(wrap, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(10) })
-    }
-
-    private fun section(parent: LinearLayout, name: String) {
-        parent.addView(txt(name.uppercase(Locale.getDefault()), 10f, muted, true).apply {
-            setPadding(dp(4), dp(16), 0, dp(7)); letterSpacing = 0.13f
         })
     }
 
-    private fun tile(name: String, symbol: String, active: Boolean = false): LinearLayout = LinearLayout(this).apply {
-        orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_VERTICAL
-        setPadding(dp(14), dp(12), dp(9), dp(12))
-        background = glass(22, active)
-        addView(txt(symbol, 22f, ink, true))
-        addView(txt(name, 12f, ink, true).apply { setPadding(0, dp(7), 0, 0) })
-        setOnClickListener { openTile(name) }
+    private fun grabber() = View(this).apply {
+        background = shape(0x88FFFFFF.toInt(), 8, 0x00FFFFFF)
+        layoutParams = LinearLayout.LayoutParams(dp(38), dp(5)).apply {
+            gravity = Gravity.CENTER_HORIZONTAL
+            bottomMargin = dp(15)
+        }
     }
 
-    private fun buildControl(root: LinearLayout) {
-        val top = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        top.addView(txt("Control Center", 24f, ink, true), LinearLayout.LayoutParams(0, -2, 1f))
-        top.addView(txt("AM7  ◈", 11f, muted, true))
-        root.addView(top)
-        root.addView(txt(SimpleDateFormat("EEEE, d MMMM", Locale.getDefault()).format(Date()), 12f, muted).apply {
-            setPadding(dp(2), dp(4), 0, dp(13))
+    private fun heading(title: String, trailing: String? = null, action: (() -> Unit)? = null): View {
+        val row = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL; orientation = LinearLayout.HORIZONTAL }
+        row.addView(label(title, 23f, white, true), LinearLayout.LayoutParams(0, -2, 1f))
+        if (trailing != null) row.addView(label(trailing, 12f, secondary, true).apply {
+            setPadding(dp(10), dp(8), dp(10), dp(8))
+            background = shape(0x35FFFFFF, 30)
+            if (action != null) setOnClickListener { action() }
         })
+        return row
+    }
+
+    private fun buildControlCenter(root: LinearLayout, blurMode: String) {
+        root.addView(heading("Control Center", "FLUX"))
+        root.addView(label(SimpleDateFormat("EEEE, d MMMM", Locale.getDefault()).format(Date()), 12f, secondary).apply {
+            setPadding(dp(2), dp(5), 0, dp(13))
+        })
+        root.addView(quickTiles())
+        root.addView(section("NOW PLAYING"))
+        root.addView(mediaCard())
+        root.addView(section("DISPLAY & SOUND"))
+        root.addView(sliderCard("Brightness", true))
+        root.addView(sliderCard("Volume", false))
+        root.addView(section("APPEARANCE"))
+        root.addView(blurSelector(blurMode))
+        root.addView(label("Some protected Android toggles open system settings instead of changing silently.", 10f, secondary).apply {
+            setPadding(dp(3), dp(12), dp(3), 0)
+        })
+    }
+
+    private fun quickTiles(): View {
         val grid = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        listOf(listOf("Airplane mode" to "✈", "Bluetooth" to "ᛒ"), listOf("Internet" to "◉", "Do Not Disturb" to "◌")).forEach { pair ->
+        val rows = listOf(
+            listOf(Triple("Airplane mode", "✈", false), Triple("Bluetooth", "ᛒ", true)),
+            listOf(Triple("Internet", "◉", true), Triple("Do Not Disturb", "☾", false))
+        )
+        rows.forEach { values ->
             val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-            pair.forEach { (name, symbol) -> row.addView(tile(name, symbol, name == "Internet"), LinearLayout.LayoutParams(0, dp(91), 1f).apply { setMargins(dp(4), dp(4), dp(4), dp(4)) }) }
+            values.forEach { (name, glyph, active) ->
+                val tile = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    setPadding(dp(13), dp(15), dp(8), dp(15))
+                    background = glass(22, active)
+                    addView(label(glyph, 24f, if (active) 0xFF20242B.toInt() else white, true),
+                        LinearLayout.LayoutParams(dp(34), -2))
+                    addView(label(name, 12f, if (active) 0xFF20242B.toInt() else white, true))
+                    setOnClickListener { openTile(name) }
+                }
+                row.addView(tile, LinearLayout.LayoutParams(0, dp(72), 1f).apply {
+                    setMargins(dp(4), dp(4), dp(4), dp(4))
+                })
+            }
             grid.addView(row)
         }
-        root.addView(grid)
-        val media = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(15), dp(12), dp(15), dp(12)); background = glass(22) }
-        media.addView(txt("NOW PLAYING", 10f, muted, true))
-        media.addView(txt("Media controls", 14f, ink, true).apply { setPadding(0, dp(4), 0, dp(6)) })
-        media.addView(txt("◁◁              ▶              ▷▷", 19f, ink).apply { gravity = Gravity.CENTER })
-        root.addView(media, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(9) })
-        section(root, "Display & sound")
-        root.addView(slider("Brightness", true))
-        root.addView(slider("Volume", false))
+        return grid
     }
 
-    private fun slider(title: String, brightness: Boolean): LinearLayout {
-        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(14), dp(9), dp(14), dp(7)); background = glass(20) }
-        box.addView(txt(title, 12f, ink, true))
+    private fun mediaCard(): View = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        setPadding(dp(15), dp(13), dp(15), dp(12))
+        background = glass(23)
+        addView(LinearLayout(this@GlassOverlayService).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+            addView(label("♫", 27f), LinearLayout.LayoutParams(dp(43), dp(43)))
+            addView(LinearLayout(this@GlassOverlayService).apply {
+                orientation = LinearLayout.VERTICAL
+                addView(label("No media session", 13f, white, true))
+                addView(label("Play audio to see media here", 10f, secondary).apply { setPadding(0, dp(4), 0, 0) })
+            }, LinearLayout.LayoutParams(0, -2, 1f))
+            addView(label("•••", 18f, secondary))
+        })
+        addView(label("‹‹                 ▶                 ››", 19f, white).apply {
+            gravity = Gravity.CENTER; setPadding(0, dp(11), 0, dp(2))
+        })
+    }
+
+    private fun sliderCard(title: String, brightness: Boolean): View {
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(14), dp(10), dp(14), dp(6))
+            background = glass(20)
+        }
+        box.addView(label(title, 12f, white, true))
         val seek = SeekBar(this).apply { max = 100 }
         if (brightness) {
-            val current = runCatching { Settings.System.getInt(contentResolver, Settings.System.SCREEN_BRIGHTNESS) }.getOrDefault(128)
-            seek.progress = current * 100 / 255
+            val value = runCatching { Settings.System.getInt(contentResolver, Settings.System.SCREEN_BRIGHTNESS) }.getOrDefault(128)
+            seek.progress = value * 100 / 255
             seek.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-                override fun onProgressChanged(b: SeekBar?, v: Int, user: Boolean) { if (user && Settings.System.canWrite(this@GlassOverlayService)) runCatching { Settings.System.putInt(contentResolver, Settings.System.SCREEN_BRIGHTNESS, v * 255 / 100) } }
-                override fun onStartTrackingTouch(b: SeekBar?) {}
-                override fun onStopTrackingTouch(b: SeekBar?) {}
+                override fun onProgressChanged(bar: SeekBar?, progress: Int, fromUser: Boolean) {
+                    if (fromUser && Settings.System.canWrite(this@GlassOverlayService))
+                        runCatching { Settings.System.putInt(contentResolver, Settings.System.SCREEN_BRIGHTNESS, progress * 255 / 100) }
+                }
+                override fun onStartTrackingTouch(bar: SeekBar?) {}
+                override fun onStopTrackingTouch(bar: SeekBar?) {}
             })
         } else {
             val audio = getSystemService(AUDIO_SERVICE) as AudioManager
-            val max = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
-            seek.progress = audio.getStreamVolume(AudioManager.STREAM_MUSIC) * 100 / max
+            val maxVolume = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
+            seek.progress = audio.getStreamVolume(AudioManager.STREAM_MUSIC) * 100 / maxVolume
             seek.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-                override fun onProgressChanged(b: SeekBar?, v: Int, user: Boolean) { if (user) audio.setStreamVolume(AudioManager.STREAM_MUSIC, v * max / 100, 0) }
-                override fun onStartTrackingTouch(b: SeekBar?) {}
-                override fun onStopTrackingTouch(b: SeekBar?) {}
+                override fun onProgressChanged(bar: SeekBar?, progress: Int, fromUser: Boolean) {
+                    if (fromUser) audio.setStreamVolume(AudioManager.STREAM_MUSIC, progress * maxVolume / 100, 0)
+                }
+                override fun onStartTrackingTouch(bar: SeekBar?) {}
+                override fun onStopTrackingTouch(bar: SeekBar?) {}
             })
         }
         box.addView(seek)
-        return box.apply { layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(7) } }
+        return box.apply { layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) } }
+    }
+
+    private fun blurSelector(selected: String): View {
+        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        listOf("Live blur" to "live", "Frosted" to "frosted").forEach { (title, value) ->
+            row.addView(label(title, 12f, white, true).apply {
+                gravity = Gravity.CENTER
+                setPadding(dp(12), dp(12), dp(12), dp(12))
+                background = glass(18, selected == value)
+                setOnClickListener {
+                    getSharedPreferences("am7", 0).edit().putString("blur_mode", value).apply()
+                    show(mode)
+                }
+            }, LinearLayout.LayoutParams(0, -2, 1f).apply { setMargins(dp(4), 0, dp(4), 0) })
+        }
+        return row
+    }
+
+    private fun section(title: String) = label(title, 10f, secondary, true).apply {
+        letterSpacing = 0.14f
+        setPadding(dp(3), dp(15), 0, dp(7))
+    }
+
+    private fun buildNotificationShade(root: LinearLayout) {
+        root.addView(heading("Notification Center", "Clear") {
+            GlassNotificationListener.items.clear()
+            show("notifications")
+        })
+        root.addView(label(SimpleDateFormat("EEEE, d MMMM", Locale.getDefault()).format(Date()), 13f, secondary).apply {
+            gravity = Gravity.CENTER; setPadding(0, dp(34), 0, dp(4))
+        })
+        root.addView(label(SimpleDateFormat("H:mm", Locale.getDefault()).format(Date()), 68f, white).apply {
+            gravity = Gravity.CENTER; letterSpacing = -0.06f; setPadding(0, 0, 0, dp(16))
+        })
+        root.addView(section("NOTIFICATIONS"))
+        val items = GlassNotificationListener.items
+        if (items.isEmpty()) {
+            root.addView(label("No Notifications", 14f, white, true).apply {
+                gravity = Gravity.CENTER; background = glass(24); setPadding(dp(18), dp(25), dp(18), dp(25))
+            })
+        } else items.take(25).forEachIndexed { index, item ->
+            val card = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(14), dp(13), dp(14), dp(13))
+                background = glass(22, index == 0)
+            }
+            card.addView(LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+                addView(label("●", 12f, 0xFFDCE8FF.toInt()), LinearLayout.LayoutParams(dp(24), -2))
+                addView(label(item.first, 13f, white, true), LinearLayout.LayoutParams(0, -2, 1f))
+                addView(label("now", 10f, secondary))
+            })
+            if (item.second.isNotBlank()) card.addView(label(item.second, 12f, 0xFFF0F2F6.toInt()).apply {
+                setPadding(dp(24), dp(6), 0, 0)
+            })
+            card.setOnClickListener { }
+            root.addView(card, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(8) })
+        }
+        root.addView(label("Swipe down to dismiss this panel", 10f, secondary).apply {
+            gravity = Gravity.CENTER; setPadding(0, dp(8), 0, dp(14))
+        })
+        val buttons = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
+        listOf("Flashlight" to "☼", "Camera" to "◉").forEach { (name, symbol) ->
+            buttons.addView(label("$symbol\n$name", 13f, white, true).apply {
+                gravity = Gravity.CENTER; background = glass(22); setPadding(dp(17), dp(13), dp(17), dp(13))
+                setOnClickListener {
+                    if (name == "Camera") runCatching {
+                        startActivity(Intent("android.media.action.IMAGE_CAPTURE").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                    }
+                }
+            }, LinearLayout.LayoutParams(0, -2, 1f).apply { setMargins(dp(5), 0, dp(5), 0) })
+        }
+        root.addView(buttons)
     }
 
     private fun openTile(name: String) {
@@ -215,69 +346,21 @@ class GlassOverlayService : Service() {
         runCatching { startActivity(Intent(action).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
     }
 
-    private fun buildShade(root: LinearLayout) {
-        val header = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        header.addView(txt("Notification Center", 13f, ink, true), LinearLayout.LayoutParams(0, -2, 1f))
-        header.addView(txt("Clear", 12f, 0xFFE4F0FF.toInt(), true).apply {
-            setPadding(dp(12), dp(7), dp(12), dp(7)); background = glass(30)
-            setOnClickListener { GlassNotificationListener.items.clear(); show("notifications") }
-        })
-        root.addView(header)
-        root.addView(txt(SimpleDateFormat("EEEE, d MMMM", Locale.getDefault()).format(Date()), 14f, 0xFFE8EFFA.toInt(), true).apply {
-            gravity = Gravity.CENTER; setPadding(0, dp(32), 0, 0)
-        })
-        root.addView(txt(SimpleDateFormat("H:mm", Locale.getDefault()).format(Date()), 70f, 0xFFFFFFFF.toInt()).apply {
-            gravity = Gravity.CENTER; letterSpacing = -0.055f; setPadding(0, 0, 0, dp(18))
-        })
-        section(root, "Notifications")
-        val notifications = GlassNotificationListener.items
-        if (notifications.isEmpty()) {
-            root.addView(txt("No Notifications", 14f, ink, true).apply {
-                gravity = Gravity.CENTER; background = glass(24); setPadding(dp(18), dp(24), dp(18), dp(24))
-            })
-        } else notifications.take(20).forEachIndexed { index, item ->
-            val card = LinearLayout(this).apply {
-                orientation = LinearLayout.VERTICAL; setPadding(dp(14), dp(12), dp(14), dp(12))
-                background = glass(23, index == 0)
-                elevation = dp(3).toFloat()
-            }
-            val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-            row.addView(TextView(this).apply {
-                text = "●"; textSize = 15f; gravity = Gravity.CENTER; setTextColor(0xFFDCEBFF.toInt())
-                background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(0x557FA7D5) }
-            }, LinearLayout.LayoutParams(dp(28), dp(28)).apply { rightMargin = dp(9) })
-            row.addView(txt(item.first, 13f, ink, true), LinearLayout.LayoutParams(0, -2, 1f))
-            row.addView(txt("now", 10f, muted))
-            card.addView(row)
-            if (item.second.isNotBlank()) card.addView(txt(item.second, 12f, 0xFFF0F4FA.toInt()).apply { setPadding(dp(37), dp(5), 0, 0) })
-            card.setOnTouchListener(object : View.OnTouchListener {
-                private var downX = 0f
-                override fun onTouch(v: View, e: android.view.MotionEvent): Boolean {
-                    when (e.action) {
-                        android.view.MotionEvent.ACTION_DOWN -> { downX = e.x; return true }
-                        android.view.MotionEvent.ACTION_UP -> {
-                            if (kotlin.math.abs(e.x - downX) > dp(65)) {
-                                GlassNotificationListener.items.remove(item); root.removeView(card)
-                            } else v.performClick()
-                            return true
-                        }
-                    }
-                    return true
-                }
-            })
-            root.addView(card, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(8) })
-        }
-        root.addView(txt("Swipe a notification left or right to dismiss", 10f, muted).apply { gravity = Gravity.CENTER; setPadding(0, dp(8), 0, dp(6)) })
-        val shortcuts = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
-        listOf("Flashlight" to "☼", "Camera" to "◉").forEach { (name, symbol) ->
-            shortcuts.addView(txt(symbol, 24f, ink).apply {
-                gravity = Gravity.CENTER; background = glass(40)
-                setOnClickListener { if (name == "Camera") runCatching { startActivity(Intent("android.media.action.IMAGE_CAPTURE").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } }
-            }, LinearLayout.LayoutParams(dp(58), dp(58)).apply { setMargins(dp(18), dp(17), dp(18), dp(4)) })
-        }
-        root.addView(shortcuts)
+    private fun closeOverlay() {
+        overlay?.let { view ->
+            view.animate().alpha(0f).setDuration(130).withEndAction {
+                runCatching { wm.removeView(view) }
+                if (overlay === view) overlay = null
+                stopSelf()
+            }.start()
+        } ?: stopSelf()
     }
 
-    override fun onDestroy() { super.onDestroy(); overlay?.let { runCatching { wm?.removeView(it) } }; overlay = null }
+    override fun onDestroy() {
+        overlay?.let { runCatching { wm.removeView(it) } }
+        overlay = null
+        super.onDestroy()
+    }
+
     override fun onBind(intent: Intent?): IBinder? = null
 }
