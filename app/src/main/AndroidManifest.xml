@@ -5,7 +5,7 @@
     <uses-permission android:name="android.permission.WRITE_SETTINGS" />
     <application
         android:allowBackup="true"
-        android:label="AM7 Liquid Glass"
+        android:label="FLUX"
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher"
         android:theme="@android:style/Theme.Material.Light.NoActionBar"
@@ -23,7 +23,7 @@
             android:exported="false" />
         <service
             android:name=".GlassNotificationListener"
-            android:label="AM7 Liquid Glass notifications"
+            android:label="FLUX notifications"
             android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE"
             android:exported="true">
             <intent-filter>
