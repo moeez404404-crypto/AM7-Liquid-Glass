@@ -87,10 +87,10 @@ class GlassOverlayService : Service() {
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
-            dimAmount = 0.08f
+            dimAmount = 0.04f
             if (Build.VERSION.SDK_INT >= 31) {
                 flags = flags or WindowManager.LayoutParams.FLAG_BLUR_BEHIND
-                setBlurBehindRadius(dp(if (shade) 58 else 46))
+                setBlurBehindRadius(dp(if (shade) 72 else 54))
             }
         }
         overlay = root
