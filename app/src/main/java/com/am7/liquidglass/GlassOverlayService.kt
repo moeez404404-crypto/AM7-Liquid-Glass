@@ -21,6 +21,7 @@ import java.util.Locale
 class GlassOverlayService : Service() {
     private var wm: WindowManager? = null
     private var overlay: View? = null
+    private var currentMode: String = "control"
     private val ink = 0xFFF8FAFF.toInt()
     private val muted = 0xFFC5D0E0.toInt()
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
@@ -49,6 +50,7 @@ class GlassOverlayService : Service() {
     }
 
     private fun show(mode: String) {
+        currentMode = mode
         overlay?.let { runCatching { wm?.removeView(it) } }; overlay = null
         val shade = mode == "notifications"
         val root = FrameLayout(this).apply { setBackgroundColor(Color.TRANSPARENT) }
@@ -58,7 +60,10 @@ class GlassOverlayService : Service() {
                 setImageURI(android.net.Uri.parse(wallpaper)); scaleType = ImageView.ScaleType.CENTER_CROP
             }, FrameLayout.LayoutParams(-1, -1))
         }
-        root.addView(View(this).apply { setBackgroundColor(if (shade) 0x35050A14 else 0x28050A14) }, FrameLayout.LayoutParams(-1, -1))
+        val blurMode = getSharedPreferences("am7", 0).getString("blur_mode", "live") ?: "live"
+        root.addView(View(this).apply {
+            setBackgroundColor(if (blurMode == "live") 0x18050A14 else 0xA8050A14.toInt())
+        }, FrameLayout.LayoutParams(-1, -1))
 
         val panel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -67,6 +72,7 @@ class GlassOverlayService : Service() {
             elevation = dp(22).toFloat()
             isClickable = true
         }
+        buildBlurOptions(panel, blurMode)
         if (shade) buildShade(panel) else buildControl(panel)
         val scroll = ScrollView(this).apply {
             isFillViewport = false; clipToPadding = false
@@ -87,8 +93,8 @@ class GlassOverlayService : Service() {
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
-            dimAmount = 0.04f
-            if (Build.VERSION.SDK_INT >= 31) {
+            dimAmount = if (blurMode == "live") 0.02f else 0f
+            if (blurMode == "live" && Build.VERSION.SDK_INT >= 31) {
                 flags = flags or WindowManager.LayoutParams.FLAG_BLUR_BEHIND
                 setBlurBehindRadius(dp(if (shade) 72 else 54))
             }
@@ -98,6 +104,38 @@ class GlassOverlayService : Service() {
         root.alpha = 0f
         root.translationY = if (shade) -dp(26).toFloat() else dp(24).toFloat()
         root.animate().alpha(1f).translationY(0f).setDuration(260).start()
+    }
+
+    private fun buildBlurOptions(parent: LinearLayout, selected: String) {
+        val wrap = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(11), dp(8), dp(11), dp(9))
+            background = glass(19)
+        }
+        wrap.addView(txt("BACKGROUND EFFECT", 9f, muted, true))
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(0, dp(6), 0, 0)
+        }
+        fun option(label: String, mode: String) = TextView(this).apply {
+            text = label
+            textSize = 11f
+            gravity = Gravity.CENTER
+            setTextColor(ink)
+            setPadding(dp(9), dp(9), dp(9), dp(9))
+            background = glass(15, selected == mode)
+            layoutParams = LinearLayout.LayoutParams(0, -2, 1f).apply {
+                setMargins(dp(3), 0, dp(3), 0)
+            }
+            setOnClickListener {
+                getSharedPreferences("am7", 0).edit().putString("blur_mode", mode).apply()
+                show(currentMode)
+            }
+        }
+        row.addView(option("Live blur", "live"))
+        row.addView(option("Frosted fallback", "frosted"))
+        wrap.addView(row)
+        parent.addView(wrap, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(10) })
     }
 
     private fun section(parent: LinearLayout, name: String) {
