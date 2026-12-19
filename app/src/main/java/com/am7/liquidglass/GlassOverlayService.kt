@@ -25,7 +25,7 @@ class GlassOverlayService : Service() {
     private val muted = 0xFFB9C7DA.toInt()
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
     private fun glass(color: Int = 0xC91C2A40.toInt(), radius: Int = 27) =
-        GradientDrawable().apply { setColor(color); cornerRadius = dp(radius).toFloat(); setStroke(dp(1), 0x668FAACB) }
+        GradientDrawable().apply { setColor(color); cornerRadius = dp(radius).toFloat(); setStroke(dp(1), 0x668FAACB.toInt()) }
     private fun txt(s: String, size: Float, color: Int = ink, bold: Boolean = false) =
         TextView(this).apply { text = s; textSize = size; setTextColor(color); if (bold) typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL) }
     override fun onCreate() { super.onCreate(); wm = getSystemService(WINDOW_SERVICE) as WindowManager }
@@ -44,7 +44,7 @@ class GlassOverlayService : Service() {
             }
             root.addView(image, FrameLayout.LayoutParams(-1, -1))
         }
-        root.addView(View(this).apply { setBackgroundColor(if (mode == "notifications") 0x65050A14 else 0x4A050A14) },
+        root.addView(View(this).apply { setBackgroundColor(if (mode == "notifications") 0x65050A14.toInt() else 0x4A050A14.toInt()) },
             FrameLayout.LayoutParams(-1, -1))
         root.setOnClickListener { stopSelf() }
         val scroll = ScrollView(this).apply { isFillViewport = true; clipToPadding = false }
@@ -58,7 +58,7 @@ class GlassOverlayService : Service() {
         val close = txt("×", 30f, 0xFFE4F0FF.toInt()).apply {
             gravity = Gravity.CENTER
             setOnClickListener { stopSelf() }
-            background = glass(0x552B3D55, 30)
+            background = glass(0x552B3D55.toInt(), 30)
         }
         if (mode == "notifications") buildShade(content) else buildControl(content)
         scroll.addView(content)
@@ -86,7 +86,7 @@ class GlassOverlayService : Service() {
         root.animate().alpha(1f).translationY(0f).setDuration(220).start()
     }
     private fun section(parent: LinearLayout, name: String) {
-        parent.addView(txt(name.uppercase(Locale.getDefault()), 10f, 0xFFB9CDE6, true).apply {
+        parent.addView(txt(name.uppercase(Locale.getDefault()), 10f, 0xFFB9CDE6.toInt(), true).apply {
             setPadding(dp(4), dp(19), 0, dp(8)); letterSpacing = 0.12f
         })
     }
