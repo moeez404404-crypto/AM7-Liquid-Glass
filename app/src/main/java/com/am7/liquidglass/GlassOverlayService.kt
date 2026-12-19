@@ -77,7 +77,7 @@ class GlassOverlayService : Service() {
         val scroll = ScrollView(this).apply {
             isFillViewport = false; clipToPadding = false
             setPadding(0, 0, 0, 0)
-            addView(panel, ScrollView.LayoutParams(-1, -2))
+            addView(panel, FrameLayout.LayoutParams(-1, -2))
             setOnClickListener { stopSelf() }
         }
         val params = FrameLayout.LayoutParams(-1, if (shade) -1 else -2).apply {
