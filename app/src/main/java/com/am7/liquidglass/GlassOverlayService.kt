@@ -90,7 +90,7 @@ class GlassOverlayService : Service() {
         val scroller = ScrollView(this).apply {
             isFillViewport = notificationsMode
             clipToPadding = false
-            addView(content, ScrollView.LayoutParams(-1, -2))
+            addView(content, FrameLayout.LayoutParams(-1, -2))
         }
         if (notificationsMode) {
             content.addView(grabber())
