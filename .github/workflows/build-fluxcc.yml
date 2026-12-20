@@ -1,0 +1,34 @@
+name: Build Flux CC APK
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "FluxCC.zip"
+      - ".github/workflows/build-fluxcc.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Extract FluxCC source
+        run: unzip -q FluxCC.zip
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.7"
+      - name: Build release APK
+        run: gradle --no-daemon -p FluxCC :app:assembleRelease
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: FluxCC-apk
+          path: FluxCC/app/build/outputs/apk/release/*.apk
+          if-no-files-found: error
